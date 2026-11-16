@@ -264,6 +264,7 @@ pub const Window = struct {
     rect: w.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
     surrogate: u16 = 0,
     last_modifiers: wio.Modifiers = .{},
+    wheel_continuous_time: [2]?i32 = .{ null, null },
     left_shift: bool = false,
     right_shift: bool = false,
     left_control: bool = false,
@@ -539,6 +540,15 @@ pub const Window = struct {
             self.last_modifiers = modifiers;
             internal.sendEvent(self.event_fn_data, .{ .modifiers = modifiers });
         }
+    }
+
+    fn wheelSource(self: *Window, axis: usize, delta: i16) wio.Event.Scroll.Source {
+        const continuous_hold_ms = 100;
+        const now = w.GetMessageTime();
+        const continuous = @rem(delta, @as(i16, w.WHEEL_DELTA)) != 0 or
+            if (self.wheel_continuous_time[axis]) |last| now -% last < continuous_hold_ms else false;
+        self.wheel_continuous_time[axis] = if (continuous) now else null;
+        return if (continuous) .continuous else .wheel;
     }
 
     pub fn setPosition(self: *Window, position: wio.Position) void {
@@ -2010,10 +2020,15 @@ fn windowProc(window: w.HWND, msg: u32, wParam: w.WPARAM, lParam: w.LPARAM) call
             return 0;
         },
         w.WM_MOUSEWHEEL, w.WM_MOUSEHWHEEL => {
-            const delta: f32 = @floatFromInt(HISHORT(wParam));
+            const raw = HISHORT(wParam);
+            const delta: f32 = @floatFromInt(raw);
             const value = delta / w.WHEEL_DELTA;
             const modifiers = currentModifiers();
-            internal.sendInput(self.event_fn_data, &self.last_modifiers, modifiers, if (msg == w.WM_MOUSEWHEEL) .{ .scroll_vertical = .{ .delta = -value, .modifiers = modifiers, .unit = .steps } } else .{ .scroll_horizontal = .{ .delta = value, .modifiers = modifiers, .unit = .steps } });
+            const source = self.wheelSource(if (msg == w.WM_MOUSEWHEEL) 0 else 1, raw);
+            internal.sendInput(self.event_fn_data, &self.last_modifiers, modifiers, if (msg == w.WM_MOUSEWHEEL)
+                .{ .scroll_vertical = .{ .delta = -value, .modifiers = modifiers, .unit = .steps, .source = source } }
+            else
+                .{ .scroll_horizontal = .{ .delta = value, .modifiers = modifiers, .unit = .steps, .source = source } });
             return 0;
         },
         w.WM_POINTERDOWN, w.WM_POINTERUPDATE => {
