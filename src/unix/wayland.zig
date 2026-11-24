@@ -628,6 +628,7 @@ pub const Window = struct {
     }
 
     pub fn getPrimaryText(_: *Window, callback: wio.Callback([]const u8)) void {
+        if (globals.primary_source != null) return callback.function(callback.data, globals.primary_text);
         if (globals.primary_offer == null) return callback.function(callback.data, "");
         var pipe: [2]i32 = undefined;
         if (std.c.pipe(&pipe) == -1) return callback.function(callback.data, "");
@@ -636,6 +637,7 @@ pub const Window = struct {
     }
 
     pub fn getClipboardText(_: *Window, callback: wio.Callback([]const u8)) void {
+        if (globals.data_source != null) return callback.function(callback.data, globals.clipboard_text);
         if (globals.data_offer == null) return callback.function(callback.data, "");
         var pipe: [2]i32 = undefined;
         if (std.c.pipe(&pipe) == -1) return callback.function(callback.data, "");
@@ -1737,10 +1739,25 @@ fn dataSourceTarget(_: ?*anyopaque, _: ?*h.wl_data_source, _: [*c]const u8) call
 
 fn dataSourceSend(_: ?*anyopaque, _: ?*h.wl_data_source, _: [*c]const u8, fd: i32) callconv(.c) void {
     defer _ = std.c.close(fd);
-    _ = std.c.write(fd, globals.clipboard_text.ptr, globals.clipboard_text.len);
+    writeAll(fd, globals.clipboard_text);
 }
 
-fn dataSourceCancelled(_: ?*anyopaque, _: ?*h.wl_data_source) callconv(.c) void {}
+fn dataSourceCancelled(_: ?*anyopaque, source: ?*h.wl_data_source) callconv(.c) void {
+    if (globals.data_source == source) globals.data_source = null;
+    h.wl_data_source_destroy(source);
+}
+
+fn writeAll(fd: i32, bytes: []const u8) void {
+    var rest = bytes;
+    while (rest.len > 0) {
+        const count = std.c.write(fd, rest.ptr, rest.len);
+        switch (std.c.errno(count)) {
+            .SUCCESS => rest = rest[@intCast(count)..],
+            .INTR => continue,
+            else => return,
+        }
+    }
+}
 
 const primary_device_listener: h.zwp_primary_selection_device_v1_listener = .{
     .data_offer = primaryDeviceDataOffer,
@@ -1769,10 +1786,13 @@ const primary_source_listener: h.zwp_primary_selection_source_v1_listener = .{
 
 fn primarySourceSend(_: ?*anyopaque, _: ?*h.zwp_primary_selection_source_v1, _: [*c]const u8, fd: i32) callconv(.c) void {
     defer _ = std.c.close(fd);
-    _ = std.c.write(fd, globals.primary_text.ptr, globals.primary_text.len);
+    writeAll(fd, globals.primary_text);
 }
 
-fn primarySourceCancelled(_: ?*anyopaque, _: ?*h.zwp_primary_selection_source_v1) callconv(.c) void {}
+fn primarySourceCancelled(_: ?*anyopaque, source: ?*h.zwp_primary_selection_source_v1) callconv(.c) void {
+    if (globals.primary_source == source) globals.primary_source = null;
+    h.zwp_primary_selection_source_v1_destroy(source);
+}
 
 const activation_token_listener: h.xdg_activation_token_v1_listener = .{
     .done = activationTokenDone,
