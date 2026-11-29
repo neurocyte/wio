@@ -417,8 +417,9 @@ pub const Window = struct {
 
         if (build_options.opengl) {
             if (options.gl_options) |gl| {
+                const framebuffer = self.size.multiply(self.scale);
                 self.egl.config = try egl.chooseConfig(gl);
-                self.egl.window = c.wl_egl_window_create(self.surface, options.size.width, options.size.height);
+                self.egl.window = c.wl_egl_window_create(self.surface, framebuffer.width, framebuffer.height);
                 self.egl.surface = c.eglCreateWindowSurface(egl.display, self.egl.config, self.egl.window, null) orelse return egl.logError("eglCreateWindowSurface");
             }
         }
@@ -787,6 +788,7 @@ pub const Window = struct {
     }
 
     fn resize(self: *Window, size: wio.Size, configuration: ?*h.libdecor_configuration) void {
+        self.size = size;
         const framebuffer = size.multiply(self.scale);
 
         if (self.viewport) |_| {
