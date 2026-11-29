@@ -370,6 +370,9 @@ pub const Window = struct {
             .drop = if (build_options.drop) .{ .callback = options.drop_callback } else .{},
         };
 
+        try globals.windows.put(internal.allocator, self, {});
+        errdefer _ = globals.windows.remove(self);
+
         if (globals.viewporter) |_| {
             self.viewport = h.wp_viewporter_get_viewport(globals.viewporter, surface);
         }
@@ -420,7 +423,6 @@ pub const Window = struct {
             }
         }
 
-        try globals.windows.put(internal.allocator, self, {});
         return self;
     }
 
