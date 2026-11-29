@@ -1506,9 +1506,10 @@ const fractional_scale_listener: h.wp_fractional_scale_v1_listener = .{
 
 fn fractionalScalePreferredScale(data: ?*anyopaque, _: ?*h.wp_fractional_scale_v1, scale: u32) callconv(.c) void {
     const self: *Window = @ptrCast(@alignCast(data orelse return));
-    self.scale = @floatFromInt(scale);
-    self.scale /= 120;
+    self.scale = @as(f32, @floatFromInt(scale)) / 120.0;
     internal.sendEvent(self.event_fn_data, .{ .scale = self.scale });
+
+    if (self.configured) self.resize(self.size, null);
 }
 
 const text_input_listener: h.zwp_text_input_v3_listener = .{
