@@ -402,18 +402,19 @@ pub const Window = struct {
 
         h.wl_surface_commit(surface);
         c.libdecor_frame_map(frame);
-        while (!self.configured) {
-            if (c.wl_display_dispatch(globals.display) == -1) return error.Unexpected;
-        }
 
         self.setTitle(options.title);
-        self.setMode(options.mode);
-
         if (options.app_id) |app_id| {
             const id = try internal.allocator.dupeSentinel(u8, app_id, 0);
             defer internal.allocator.free(id);
             c.libdecor_frame_set_app_id(self.frame, id);
         }
+
+        while (!self.configured) {
+            if (c.wl_display_dispatch(globals.display) == -1) return error.Unexpected;
+        }
+
+        self.setMode(options.mode);
 
         if (build_options.opengl) {
             if (options.gl_options) |gl| {
