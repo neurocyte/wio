@@ -354,13 +354,18 @@ pub const Window = struct {
     pub fn create(options: wio.CreateWindowOptions) !*Window {
         const self = try internal.allocator.create(Window);
 
-        const surface = h.wl_compositor_create_surface(globals.compositor) orelse return error.Unexpected;
-        errdefer h.wl_surface_destroy(surface);
+        const surface = h.wl_compositor_create_surface(globals.compositor) orelse {
+            internal.allocator.destroy(self);
+            return error.Unexpected;
+        };
         h.wl_surface_set_user_data(surface, self);
         _ = h.wl_surface_add_listener(surface, &surface_listener, self);
 
-        const frame = c.libdecor_decorate(globals.libdecor_context, surface, &libdecor_frame_interface, self) orelse return error.Unexpected;
-        errdefer c.libdecor_frame_unref(frame);
+        const frame = c.libdecor_decorate(globals.libdecor_context, surface, &libdecor_frame_interface, self) orelse {
+            h.wl_surface_destroy(surface);
+            internal.allocator.destroy(self);
+            return error.Unexpected;
+        };
 
         self.* = .{
             .event_fn_data = options.event_fn_data,
@@ -369,14 +374,13 @@ pub const Window = struct {
             .size = options.size,
             .drop = if (build_options.drop) .{ .callback = options.drop_callback } else .{},
         };
+        errdefer self.destroy();
 
         try globals.windows.put(internal.allocator, self, {});
-        errdefer _ = globals.windows.remove(self);
 
         if (globals.viewporter) |_| {
             self.viewport = h.wp_viewporter_get_viewport(globals.viewporter, surface);
         }
-        errdefer if (self.viewport) |_| h.wp_viewport_destroy(self.viewport);
 
         if (self.viewport) |_| {
             if (globals.fractional_scale_manager) |_| {
@@ -386,7 +390,6 @@ pub const Window = struct {
                 }
             }
         }
-        errdefer if (self.fractional_scale) |_| h.wp_fractional_scale_v1_destroy(self.fractional_scale);
 
         internal.sendEvent(self.event_fn_data, .{ .position = .{ .x = 0, .y = 0 } });
         internal.sendEvent(self.event_fn_data, .visible);
